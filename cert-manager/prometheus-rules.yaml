@@ -1,0 +1,60 @@
+# Renewal failure is silent by design: the old cert keeps working
+# until the day it doesn't. So alert on time-to-expiry, not on
+# errors. The controller exports these gauges on /metrics, port
+# 9402; make sure Prometheus actually scrapes it (the Helm chart
+# can create a PodMonitor or a ServiceMonitor, not both), or these
+# rules alert on nothing. The metric carries name and namespace
+# labels, plus issuer_name/issuer_kind/issuer_group.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cert-manager-expiry
+  namespace: monitoring
+  labels:
+    # Match whatever label your Prometheus uses to select rules,
+    # and check its ruleNamespaceSelector covers this namespace.
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: cert-manager
+      rules:
+        # The guard rail for the other two: if the metric vanishes
+        # (controller down, scrape broken), expiry alerts can't
+        # fire, and silence looks exactly like health. It also fires
+        # when no Certificates exist yet — expected on a fresh
+        # install, noise after that.
+        - alert: CertManagerMetricsAbsent
+          expr: absent(certmanager_certificate_expiration_timestamp_seconds)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "No cert-manager certificate metrics — expiry alerting is blind"
+
+        # Renewal should have happened at renewBefore (30d). Still
+        # under 21 days means renewal is failing and has been for a
+        # while; there's time to fix it in working hours. The > 0
+        # guard drops never-issued certs, which report expiry 0;
+        # those belong in a ready_status alert, not this one.
+        - alert: CertificateExpiringSoon
+          expr: |
+            (certmanager_certificate_expiration_timestamp_seconds - time()) < 21 * 86400
+            and certmanager_certificate_expiration_timestamp_seconds > 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}"
+
+        # Under a week is no longer a ticket, it's a page. Whatever
+        # is blocking renewal (DNS permissions, rate limits, a
+        # deleted zone) needs a human now.
+        - alert: CertificateExpiringCritical
+          expr: |
+            (certmanager_certificate_expiration_timestamp_seconds - time()) < 7 * 86400
+            and certmanager_certificate_expiration_timestamp_seconds > 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}"

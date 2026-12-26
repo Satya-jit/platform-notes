@@ -1,0 +1,23 @@
+# One Certificate, wildcard included. DNS-01 is the only ACME
+# challenge that can issue wildcards, and it works for names that
+# aren't reachable from the internet at all — the proof is a TXT
+# record, not an HTTP request to your ingress.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: example-com
+  namespace: ingress
+spec:
+  secretName: example-com-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - example.com
+    - "*.example.com"
+  # Renew 30 days before expiry instead of cert-manager's default
+  # (two thirds through the lifetime). On a 90-day Let's Encrypt
+  # cert that's the same point, but an explicit number is one less
+  # thing to rediscover during an incident. It must be comfortably
+  # larger than your alert threshold — see prometheus-rules.yaml.
+  renewBefore: 720h
