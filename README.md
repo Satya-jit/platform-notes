@@ -9,4 +9,4 @@ README with an analogy and the production trade-off.
 - [x] `datadog-monitor-tuning/` — composite monitors + alert-noise reduction
 - [x] `external-secrets/` — ESO with GCP Secret Manager, rotation behaviour
 - [x] `cert-manager/` — DNS-01 with Cloud DNS, renewal failure alerting
-- [ ] `gateway-api/` — HTTPRoute patterns vs Ingress annotations
+- [x] `gateway-api/` — HTTPRoute patterns vs Ingress annotations

@@ -1,0 +1,49 @@
+# The platform team's half. One Gateway per cluster entry point,
+# owned by whoever runs ingress — app teams don't touch this file.
+#
+# The split is the whole idea: GatewayClass is the implementation
+# (which controller), Gateway is the listener (ports, TLS, who may
+# attach), HTTPRoute is the app team's routing. Ingress crammed all
+# three into one object plus annotations, so a typo in an app's
+# annotation could reconfigure shared infrastructure.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: gateway-system
+spec:
+  # The class name is whatever your controller installed. On GKE
+  # that's gke-l7-global-external-managed and friends; with Envoy
+  # Gateway or Istio it's theirs. Everything below is portable,
+  # this line isn't.
+  gatewayClassName: example-gateway-class
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.example.com"
+      tls:
+        mode: Terminate
+        # cert-manager can issue straight into this Secret (see the
+        # cert-manager note); the Gateway just references it.
+        certificateRefs:
+          - name: example-com-wildcard
+      allowedRoutes:
+        namespaces:
+          # Only namespaces the platform team labelled. Without this,
+          # any namespace can attach a route to the public listener
+          # and claim a hostname — including one that isn't theirs.
+          from: Selector
+          selector:
+            matchLabels:
+              gateway-access: public
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: "*.example.com"
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              gateway-access: public
