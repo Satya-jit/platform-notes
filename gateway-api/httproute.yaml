@@ -1,0 +1,80 @@
+# The app team's half. This lives with the app, in the app's
+# namespace, and attaches to the platform Gateway by name. No
+# annotations: every behaviour below is a typed field the API server
+# validates, instead of a string one controller parses and another
+# ignores.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app
+  namespace: app
+spec:
+  parentRefs:
+    - name: public
+      namespace: gateway-system
+      # Pin the listener. Without sectionName the route attaches to
+      # every listener it matches, HTTP included — the redirect rule
+      # below exists because of that, so be explicit either way.
+      sectionName: https
+  hostnames:
+    - app.example.com
+  rules:
+    # Canary by weight, the thing Ingress needed a controller-specific
+    # annotation (and usually a second Ingress) for. Weights are
+    # relative, not percentages — 95/5 and 19/1 mean the same thing,
+    # and they don't have to sum to 100.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: app-api
+          port: 8080
+          weight: 95
+        - name: app-api-canary
+          port: 8080
+          weight: 5
+      timeouts:
+        # Typed timeouts, finally. Ingress left these to annotations
+        # like nginx.ingress.kubernetes.io/proxy-read-timeout, which
+        # silently did nothing after a controller migration.
+        request: 10s
+        backendRequest: 8s
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        # Header manipulation is a filter, not an annotation with a
+        # snippet of controller config smuggled inside it.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            add:
+              - name: X-Forwarded-App
+                value: app
+      backendRefs:
+        - name: app-web
+          port: 8080
+---
+# HTTP exists only to bounce people to HTTPS. A separate route on the
+# http listener, using the redirect filter — no controller-wide
+# "ssl-redirect" annotation that also catches health checks and
+# internal callers you didn't mean.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-http-redirect
+  namespace: app
+spec:
+  parentRefs:
+    - name: public
+      namespace: gateway-system
+      sectionName: http
+  hostnames:
+    - app.example.com
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
