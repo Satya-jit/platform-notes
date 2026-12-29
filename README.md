@@ -10,3 +10,5 @@ README with an analogy and the production trade-off.
 - [x] `external-secrets/` — ESO with GCP Secret Manager, rotation behaviour
 - [x] `cert-manager/` — DNS-01 with Cloud DNS, renewal failure alerting
 - [x] `gateway-api/` — HTTPRoute patterns vs Ingress annotations
+- [x] `flux-ordering/` — dependsOn ordering, and why Ready needs
+      wait/healthChecks before it means anything
