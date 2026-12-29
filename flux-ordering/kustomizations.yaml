@@ -1,0 +1,73 @@
+# Three layers, applied in order: CRDs and controllers first, then the
+# issuers that need cert-manager running, then the apps that need
+# certificates. Paths and names are placeholders; the ordering shape
+# is the point.
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: infrastructure
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  path: ./infrastructure
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: platform
+  # wait: Ready means "the things I applied are actually up", not
+  # "the API server accepted the YAML". Without this, dependsOn below
+  # orders the applies but not the readiness, and issuers land while
+  # cert-manager's webhook is still starting.
+  wait: true
+  timeout: 5m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: issuers
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  path: ./issuers
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: platform
+  dependsOn:
+    - name: infrastructure
+  # Selective instead of wait: this layer is mostly ClusterIssuers,
+  # and the one thing apps actually need is the webhook answering.
+  # healthChecks names exactly that. Note wait:true would ignore
+  # this list entirely — pick one mechanism per Kustomization.
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: cert-manager-webhook
+      namespace: cert-manager
+  timeout: 3m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  path: ./apps
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: platform
+  # Both, explicitly. Transitive ordering through issuers would work
+  # today, but the day someone removes the issuers layer, apps would
+  # silently lose its infrastructure guarantee too. dependsOn should
+  # say what the layer actually needs, not rely on the chain.
+  dependsOn:
+    - name: infrastructure
+    - name: issuers
+  wait: true
+  timeout: 5m
