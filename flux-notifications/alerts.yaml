@@ -1,0 +1,69 @@
+# Flux tells you when a reconcile fails. It just tells the cluster,
+# in Events and status conditions, where nobody is looking at 2am.
+# notification-controller forwards those events somewhere a human
+# actually is.
+#
+# Two objects, two jobs:
+#   Provider — where messages go, and how to authenticate.
+#   Alert    — which events are worth sending there.
+#
+# The webhook URL is a credential (anyone holding it can post to
+# the channel), so it lives in a Secret the Provider references.
+# In this repo that Secret would come from External Secrets, same
+# as everything else — see ../external-secrets/. It is deliberately
+# not in this file, not even as a placeholder value.
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: slack-platform
+  namespace: flux-system
+spec:
+  type: slack
+  channel: platform-alerts
+  # Secret key "address" holds the incoming webhook URL.
+  secretRef:
+    name: slack-webhook-url
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata:
+  name: reconcile-failures
+  namespace: flux-system
+spec:
+  providerRef:
+    name: slack-platform
+  # error, not info. info includes every successful reconcile,
+  # which on a 10m interval is a channel nobody reads by Friday —
+  # and an unread alert channel is worse than none, because it
+  # looks like coverage. This Alert is the "something is broken"
+  # channel; deploy notifications are a separate Alert if wanted.
+  eventSeverity: error
+  eventSources:
+    # The three layers from ../flux-ordering/, plus the source they
+    # all read from. A GitRepository failure (bad credentials,
+    # moved repo) otherwise looks like "nothing deployed, no error".
+    - kind: GitRepository
+      name: '*'
+    - kind: Kustomization
+      name: '*'
+    # HelmReleases live with the apps, not in flux-system. The
+    # namespace field is how an Alert reaches across; without it,
+    # name: '*' only matches its own namespace and the Alert
+    # silently covers less than it reads like it covers.
+    - kind: HelmRelease
+      name: '*'
+      namespace: apps
+  # The one failure that is expected and self-heals: during a fresh
+  # bootstrap, apps reports its dependency not ready until the
+  # layers below it go green (see ../flux-ordering/). Filtering it
+  # here is a deliberate trade — a dependency that stays not-ready
+  # also stops paging. The layers themselves still alert on their
+  # own errors, so the root cause is not filtered, only the echo.
+  exclusionList:
+    - "dependency 'flux-system/.*' is not ready"
+  eventMetadata:
+    # Stamped on every message. When several clusters post to one
+    # channel, "which cluster" is the first question, so answer it
+    # in the message instead of in the follow-up thread.
+    cluster: homelab
