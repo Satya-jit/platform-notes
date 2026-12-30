@@ -12,3 +12,5 @@ README with an analogy and the production trade-off.
 - [x] `gateway-api/` — HTTPRoute patterns vs Ingress annotations
 - [x] `flux-ordering/` — dependsOn ordering, and why Ready needs
       wait/healthChecks before it means anything
+- [x] `flux-notifications/` — Provider + Alert so reconcile
+      failures reach a human, error severity only
